@@ -155,18 +155,21 @@ export function DashboardSidebar({
           </div>
         )}
 
-        <Link
-          href="/"
-          onClick={() => clearSession()}
-          title={collapsed && !isMobile ? "Landing page" : undefined}
+        <button
+          type="button"
+          onClick={async () => {
+            await clearSession();
+            window.location.href = "/";
+          }}
+          title={collapsed && !isMobile ? "Sign out" : undefined}
           className={cn(
-            "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-[var(--muted-fg)] hover:bg-[var(--muted)] hover:text-[var(--fg)] transition-colors",
+            "flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-xs font-medium text-[var(--muted-fg)] hover:bg-[var(--muted)] hover:text-[var(--fg)] transition-colors cursor-pointer",
             collapsed && !isMobile && "justify-center px-0"
           )}
         >
           <LogOut className="h-4 w-4 shrink-0" />
           {(!collapsed || isMobile) && <span>Sign out / Home</span>}
-        </Link>
+        </button>
       </div>
     </div>
   );

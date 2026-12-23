@@ -33,7 +33,14 @@ export default function LoginPage() {
     try {
       const session = await signInWithEmail(values);
       toast.success(`Welcome back, ${session.name}!`);
-      router.push("/dashboard");
+      const params = new URLSearchParams(window.location.search);
+      const next = params.get("next");
+      const target =
+        next && next.startsWith("/") && !next.startsWith("//")
+          ? next
+          : "/dashboard";
+      router.push(target);
+      router.refresh();
     } catch (err) {
       const message =
         err instanceof Error

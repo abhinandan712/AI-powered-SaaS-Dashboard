@@ -1,5 +1,6 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { z } from "zod";
+import { SESSION_COOKIE_NAME, verifySessionToken } from "@/lib/session";
 
 const chatRequestSchema = z.object({
   prompt: z
@@ -28,7 +29,16 @@ const MODEL_MAP: Record<string, string> = {
   "Llama 3.3 70B": "gemini-2.5-flash",
 };
 
-export async function POST(req: Request) {
+export async function POST(req: NextRequest) {
+  const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
+  const session = await verifySessionToken(token);
+  if (!session) {
+    return NextResponse.json(
+      { error: "Unauthorized. Please sign in to use the AI Assistant." },
+      { status: 401 }
+    );
+  }
+
   const apiKey = process.env.GEMINI_API_KEY;
 
   if (!apiKey) {

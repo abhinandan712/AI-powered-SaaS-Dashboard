@@ -1,10 +1,8 @@
 /**
  * Auth Service Boundary
  * ---------------------
- * Supports manual account registration and sign-in stored locally in the
- * browser for development/testing. Replace these functions with a real
- * authentication provider (Auth.js, Supabase Auth, Clerk, or custom API)
- * before deploying to production.
+ * Calls the backend auth API routes (`/api/auth/*`) which issue and verify
+ * signed HttpOnly session cookies for protected routes and API authorization.
  */
 
 import type {
@@ -14,7 +12,6 @@ import type {
 } from "@/lib/validations";
 
 const SESSION_KEY = "pulseai-session";
-const USERS_KEY = "pulseai-registered-users";
 
 export interface AuthSession {
   name: string;
@@ -24,118 +21,50 @@ export interface AuthSession {
   signedInAt: string;
 }
 
-interface StoredUser {
-  name: string;
-  email: string;
-  company: string;
-  password: string;
-}
-
-function delay(ms: number) {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-function getStoredUsers(): StoredUser[] {
-  if (typeof window === "undefined") return [];
-  try {
-    const raw = window.localStorage.getItem(USERS_KEY);
-    return raw ? (JSON.parse(raw) as StoredUser[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function nameFromEmail(email: string): string {
-  const localPart = email.split("@")[0] || "User";
-  return localPart
-    .split(/[._-]+/)
-    .filter(Boolean)
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join(" ");
-}
-
 export async function signInWithEmail(
   values: LoginFormValues
 ): Promise<AuthSession> {
-  await delay(400);
+  const res = await fetch("/api/auth/login", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
 
-  const email = values.email.trim().toLowerCase();
-  const users = getStoredUsers();
-  const existingUser = users.find((u) => u.email.toLowerCase() === email);
-
-  if (existingUser) {
-    if (existingUser.password !== values.password) {
-      throw new Error("Invalid password for this account. Please try again.");
-    }
-
-    const session: AuthSession = {
-      name: existingUser.name,
-      email: existingUser.email,
-      company: existingUser.company,
-      role: "Owner",
-      signedInAt: new Date().toISOString(),
-    };
-
-    if (typeof window !== "undefined") {
-      window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-    }
-
-    return session;
+  const data = (await res.json()) as { user?: AuthSession; error?: string };
+  if (!res.ok || !data.user) {
+    throw new Error(data.error || "Invalid email or password.");
   }
-
-  // Local dev convenience: allow manual sign-in with any valid email/password
-  // when that email hasn't been registered yet.
-  const session: AuthSession = {
-    name: nameFromEmail(email),
-    email,
-    role: "Member",
-    signedInAt: new Date().toISOString(),
-  };
 
   if (typeof window !== "undefined") {
-    window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    window.localStorage.setItem(SESSION_KEY, JSON.stringify(data.user));
   }
 
-  return session;
+  return data.user;
 }
 
 export async function registerAccount(
   values: RegisterFormValues
 ): Promise<AuthSession> {
-  await delay(450);
+  const res = await fetch("/api/auth/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
 
-  const email = values.email.trim().toLowerCase();
-  const users = getStoredUsers();
-
-  if (users.some((u) => u.email.toLowerCase() === email)) {
-    throw new Error("An account with this email already exists.");
+  const data = (await res.json()) as { user?: AuthSession; error?: string };
+  if (!res.ok || !data.user) {
+    throw new Error(data.error || "Registration failed.");
   }
-
-  const newUser: StoredUser = {
-    name: values.name.trim(),
-    email,
-    company: values.company.trim(),
-    password: values.password,
-  };
-
-  const session: AuthSession = {
-    name: newUser.name,
-    email: newUser.email,
-    company: newUser.company,
-    role: "Owner",
-    signedInAt: new Date().toISOString(),
-  };
 
   if (typeof window !== "undefined") {
-    window.localStorage.setItem(USERS_KEY, JSON.stringify([...users, newUser]));
-    window.localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+    window.localStorage.setItem(SESSION_KEY, JSON.stringify(data.user));
   }
 
-  return session;
+  return data.user;
 }
 
 export async function requestPasswordReset(values: ForgotPasswordFormValues) {
-  await delay(450);
+  await new Promise((resolve) => setTimeout(resolve, 400));
   return {
     demo: true,
     email: values.email,
@@ -152,7 +81,13 @@ export function getStoredSession(): AuthSession | null {
   }
 }
 
-export function clearSession() {
-  if (typeof window === "undefined") return;
-  window.localStorage.removeItem(SESSION_KEY);
+export async function clearSession() {
+  if (typeof window !== "undefined") {
+    window.localStorage.removeItem(SESSION_KEY);
+  }
+  try {
+    await fetch("/api/auth/logout", { method: "POST" });
+  } catch {
+    // ignore network errors on logout
+  }
 }
