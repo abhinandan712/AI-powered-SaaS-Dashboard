@@ -8,19 +8,29 @@
 export const SESSION_COOKIE_NAME = "pulseai_session";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
 
+const DEV_ONLY_FALLBACK_SECRET =
+  "dev-only-insecure-session-secret-never-use-in-prod";
+
 export interface SessionPayload {
+  id: string;
   name: string;
   email: string;
   company?: string;
-  role: string;
+  role: "Owner" | "Admin" | "Member";
   exp: number;
 }
 
 function getSecret(): string {
-  return (
-    process.env.SESSION_SECRET ||
-    "pulseai-local-dev-secret-change-in-production"
-  );
+  const secret = process.env.SESSION_SECRET;
+  if (secret && secret.length >= 16) {
+    return secret;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error(
+      "SESSION_SECRET environment variable is missing or too short (min 16 characters) in production."
+    );
+  }
+  return secret || DEV_ONLY_FALLBACK_SECRET;
 }
 
 function toBase64Url(bytes: Uint8Array): string {
@@ -97,6 +107,7 @@ export async function verifySessionToken(
     const json = new TextDecoder().decode(fromBase64Url(payloadB64));
     const payload = JSON.parse(json) as SessionPayload;
     if (
+      !payload.id ||
       !payload.email ||
       !payload.exp ||
       payload.exp < Math.floor(Date.now() / 1000)
@@ -109,13 +120,23 @@ export async function verifySessionToken(
   }
 }
 
-export function getCookieOptions() {
+export function getSessionCookieOptions() {
   return {
     httpOnly: true,
     sameSite: "lax" as const,
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
+  };
+}
+
+export function getClearCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: 0,
   };
 }
 
