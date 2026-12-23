@@ -1,0 +1,197 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --font-sans: var(--font-inter), "Inter", system-ui, -apple-system, sans-serif;
+  --font-display: var(--font-display-sans), "Plus Jakarta Sans", var(--font-inter), sans-serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", ui-monospace, monospace;
+
+  --color-background: var(--bg);
+  --color-foreground: var(--fg);
+  --color-card: var(--card);
+  --color-card-hover: var(--card-hover);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-fg);
+  --color-primary: var(--primary);
+  --color-primary-hover: var(--primary-hover);
+  --color-primary-foreground: var(--primary-fg);
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
+}
+
+/* =====================================================================
+   PulseAI Design System Tokens — Emerald Slate & Warm Alabaster
+   ===================================================================== */
+:root {
+  /* Surfaces */
+  --bg: #f6f7f5;
+  --fg: #11181c;
+  --card: #ffffff;
+  --card-hover: #fafbfa;
+  --sidebar-bg: #ffffff;
+  --topbar-bg: rgba(255, 255, 255, 0.86);
+
+  /* Borders */
+  --border: #e2e6e3;
+  --border-strong: #cdd4cf;
+
+  /* Neutrals */
+  --muted: #eef1ee;
+  --muted-fg: #52605b;
+
+  /* Brand (Deep Forest Emerald + Slate Teal) */
+  --primary: #059669;
+  --primary-hover: #047857;
+  --primary-fg: #ffffff;
+  --secondary: #0d9488;
+  --accent: #ecfdf5;
+  --ring: rgba(5, 150, 105, 0.35);
+
+  /* Semantic */
+  --success: #059669;
+  --warning: #d97706;
+  --danger: #dc2626;
+  --grid-color: rgba(17, 24, 28, 0.05);
+
+  /* Radii & elevation */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.625rem;
+  --radius-lg: 0.875rem;
+  --radius-xl: 1.125rem;
+  --shadow-card: 0 1px 2px rgba(17, 24, 28, 0.04), 0 1px 3px rgba(17, 24, 28, 0.03);
+  --shadow-elevated: 0 8px 24px rgba(17, 24, 28, 0.08);
+}
+
+.dark {
+  /* Surfaces — Obsidian Pine */
+  --bg: #090d0c;
+  --fg: #edf2f0;
+  --card: #101614;
+  --card-hover: #151d1a;
+  --sidebar-bg: #0c110f;
+  --topbar-bg: rgba(12, 17, 15, 0.86);
+
+  /* Borders */
+  --border: #1e2925;
+  --border-strong: #2c3a35;
+
+  /* Neutrals */
+  --muted: #17201d;
+  --muted-fg: #8fa19a;
+
+  /* Brand */
+  --primary: #10b981;
+  --primary-hover: #059669;
+  --primary-fg: #052e22;
+  --secondary: #14b8a6;
+  --accent: rgba(16, 185, 129, 0.14);
+  --ring: rgba(16, 185, 129, 0.4);
+
+  /* Semantic */
+  --success: #34d399;
+  --warning: #fbbf24;
+  --danger: #f87171;
+  --grid-color: rgba(237, 242, 240, 0.04);
+
+  --shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-elevated: 0 12px 32px rgba(0, 0, 0, 0.5);
+}
+
+* {
+  box-sizing: border-box;
+  border-color: var(--border);
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-inter), "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: hidden;
+}
+
+h1, h2, h3, h4 {
+  font-family: var(--font-display-sans), "Plus Jakarta Sans", var(--font-inter), sans-serif;
+  letter-spacing: -0.02em;
+}
+
+/* Accessible focus-visible indicator */
+:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Skip link for keyboard navigation */
+.skip-link {
+  position: absolute;
+  left: -9999px;
+  top: 0.75rem;
+  z-index: 100;
+  padding: 0.5rem 1rem;
+  border-radius: var(--radius-sm);
+  background: var(--primary);
+  color: var(--primary-fg);
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.skip-link:focus {
+  left: 0.75rem;
+}
+
+/* Subtle scrollbars */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(100, 116, 110, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(100, 116, 110, 0.55);
+}
+
+.glass-topbar {
+  background: var(--topbar-bg);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+}
+
+@keyframes ai-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.45; }
+}
+
+.animate-ai-pulse {
+  animation: ai-pulse 1.8s ease-in-out infinite;
+}
+
+@keyframes slide-up-fade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.animate-slide-up {
+  animation: slide-up-fade 0.28s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes slide-in-right {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+
+.animate-slide-in-right {
+  animation: slide-in-right 0.25s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
