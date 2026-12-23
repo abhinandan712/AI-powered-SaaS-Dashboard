@@ -22,13 +22,31 @@ const jetbrainsMono = JetBrains_Mono({
   display: "swap",
 });
 
+const appUrl =
+  process.env.NEXT_PUBLIC_APP_URL || "https://pulseai-saas-dashboard.vercel.app";
+
 export const metadata: Metadata = {
+  metadataBase: new URL(appUrl),
   title: {
     default: "PulseAI — AI Operations & Project Intelligence",
     template: "%s | PulseAI",
   },
   description:
-    "Modern AI-powered SaaS workspace to interact with AI tools, manage projects, and track analytics in real time.",
+    "Modern AI-powered SaaS workspace with streaming Google Gemini assistance, secure authentication, project CRUD APIs, and real-time analytics.",
+  openGraph: {
+    title: "PulseAI — AI Operations & Project Intelligence",
+    description:
+      "Manage AI tools, projects, and analytics in one calm, production-ready workspace.",
+    type: "website",
+    siteName: "PulseAI",
+    url: appUrl,
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "PulseAI — AI Operations & Project Intelligence",
+    description:
+      "Streaming Gemini AI assistant, project management, and analytics in Next.js.",
+  },
 };
 
 export default function RootLayout({

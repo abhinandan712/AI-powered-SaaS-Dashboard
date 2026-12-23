@@ -12,7 +12,10 @@ import {
   Clock,
 } from "lucide-react";
 import { toast } from "sonner";
-import { INITIAL_NOTIFICATIONS, type NotificationItem } from "@/data/mock-data";
+import {
+  INITIAL_NOTIFICATIONS,
+  type NotificationItem,
+} from "@/constants/notifications";
 import { Modal } from "@/components/ui/modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
