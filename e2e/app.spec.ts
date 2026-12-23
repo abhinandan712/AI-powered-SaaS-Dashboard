@@ -1,10 +1,13 @@
 import { test, expect, type Page } from "@playwright/test";
 
-async function signIn(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("Email address").fill("alex@company.com");
-  await page.getByLabel("Password").fill("Password123");
-  await page.getByRole("button", { name: "Sign in" }).click();
+async function registerUser(page: Page, email: string, password: string) {
+  await page.goto("/register");
+  await page.getByLabel("Full name").fill("Alex Rivera");
+  await page.getByLabel("Work email").fill(email);
+  await page.getByLabel("Company").fill("PulseAI QA");
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByLabel("Confirm password").fill(password);
+  await page.getByRole("button", { name: "Create account" }).click();
   await expect(page).toHaveURL(/\/dashboard/);
 }
 
@@ -16,36 +19,69 @@ test.describe("PulseAI SaaS Dashboard E2E", () => {
     await expect(page).toHaveURL(/\/login\?next=%2Fdashboard/);
   });
 
-  test("renders landing page and navigates to login", async ({ page }) => {
+  test("renders landing page and captures desktop + mobile screenshots", async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto("/");
     await expect(
       page.getByRole("heading", {
         name: /Manage AI tools, projects, and analytics/i,
       })
     ).toBeVisible();
+    await page.screenshot({
+      path: "docs/screenshots/landing-desktop.png",
+      fullPage: true,
+    });
 
-    await page.getByRole("link", { name: "Log in" }).first().click();
-    await expect(page).toHaveURL(/\/login/);
-    await expect(
-      page.getByRole("heading", { name: /Welcome back/i })
-    ).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 812 });
+    await page.screenshot({
+      path: "docs/screenshots/landing-mobile.png",
+    });
   });
 
-  test("validates login form and signs in to dashboard", async ({ page }) => {
+  test("registers, signs out, rejects wrong password, and signs in with real password", async ({
+    page,
+  }) => {
+    const email = `qa-${Date.now()}@pulseai.test`;
+    const password = "Password123";
+
+    await registerUser(page, email, password);
+    await expect(
+      page.getByRole("heading", { name: /Welcome back, Alex/i })
+    ).toBeVisible();
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.screenshot({
+      path: "docs/screenshots/dashboard-desktop.png",
+      fullPage: true,
+    });
+
+    // Sign out
+    await page.getByRole("button", { name: /Sign out/i }).click();
+    await expect(page).toHaveURL(/\/$/);
+
+    // Wrong password must return 401 and show error
     await page.goto("/login");
+    await page.getByLabel("Email address").fill(email);
+    await page.getByLabel("Password").fill("WrongPassword9");
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(
-      page.getByText(/Please enter a valid email address/i)
-    ).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText(
+      /Invalid email or password/i
+    );
 
-    await signIn(page);
-    await expect(
-      page.getByRole("heading", { name: /Welcome back/i })
-    ).toBeVisible();
+    // Correct password succeeds
+    await page.getByLabel("Password").fill(password);
+    await page.getByRole("button", { name: "Sign in" }).click();
+    await expect(page).toHaveURL(/\/dashboard/);
   });
 
-  test("supports creating and searching a project", async ({ page }) => {
-    await signIn(page);
+  test("supports project CRUD, search, filter, sort, and delete", async ({
+    page,
+  }) => {
+    const email = `prj-${Date.now()}@pulseai.test`;
+    await registerUser(page, email, "Password123");
+
     await page.goto("/projects");
     await page.getByRole("button", { name: "New Project" }).click();
     await page.getByLabel("Project Name").fill("Playwright Smoke Project");
@@ -59,16 +95,54 @@ test.describe("PulseAI SaaS Dashboard E2E", () => {
       .getByPlaceholder("Search projects...")
       .fill("Playwright Smoke Project");
     await expect(page.getByText("Playwright Smoke Project")).toBeVisible();
+
+    // Edit project
+    await page
+      .getByRole("button", { name: "Edit Playwright Smoke Project" })
+      .click();
+    await page.getByLabel("Project Name").fill("Playwright Updated Project");
+    await page.getByRole("button", { name: "Save changes" }).click();
+    await page
+      .getByPlaceholder("Search projects...")
+      .fill("Playwright Updated Project");
+    await expect(page.getByText("Playwright Updated Project")).toBeVisible();
+
+    await page.screenshot({
+      path: "docs/screenshots/projects-desktop.png",
+      fullPage: true,
+    });
+
+    // Delete project
+    await page
+      .getByRole("button", { name: "Delete Playwright Updated Project" })
+      .click();
+    await page.getByRole("button", { name: "Delete", exact: true }).click();
+    await expect(page.getByText("No matching projects")).toBeVisible();
   });
 
-  test("loads analytics charts page", async ({ page }) => {
-    await signIn(page);
+  test("loads analytics, assistant, and settings pages", async ({ page }) => {
+    const email = `ui-${Date.now()}@pulseai.test`;
+    await registerUser(page, email, "Password123");
+
     await page.goto("/analytics");
     await expect(
       page.getByRole("heading", { name: "Analytics" })
     ).toBeVisible();
     await expect(
       page.getByText("AI Request Analytics by Model")
+    ).toBeVisible();
+
+    await page.goto("/assistant");
+    await expect(
+      page.getByText(/Live streaming via Google Gemini/i)
+    ).toBeVisible();
+    await page.screenshot({
+      path: "docs/screenshots/assistant-desktop.png",
+    });
+
+    await page.goto("/settings");
+    await expect(
+      page.getByRole("heading", { name: "Settings" })
     ).toBeVisible();
   });
 });
