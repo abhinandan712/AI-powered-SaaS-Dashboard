@@ -57,9 +57,18 @@ export default function LoginPage() {
         {authError && (
           <div
             role="alert"
-            className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400"
+            className="rounded-lg border border-rose-500/30 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-400 space-y-1"
           >
-            {authError}
+            <p>{authError}</p>
+            <p className="text-[11px] text-[var(--muted-fg)]">
+              First time on this server?{" "}
+              <Link
+                href="/register"
+                className="font-medium text-emerald-600 dark:text-emerald-400 hover:underline"
+              >
+                Create an account first →
+              </Link>
+            </p>
           </div>
         )}
 

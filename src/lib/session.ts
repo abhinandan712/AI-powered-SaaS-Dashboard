@@ -1,12 +1,14 @@
 /**
- * Signed Session Token Utilities (Web Crypto API — Edge & Node compatible)
- * -------------------------------------------------------------------------
- * Uses HMAC-SHA256 to sign HttpOnly session cookies for protected routes
- * and backend API authorization.
+ * Signed Session & Serverless Account Token Utilities (Web Crypto API)
+ * -------------------------------------------------------------------
+ * Uses HMAC-SHA256 to sign HttpOnly cookies for protected routes,
+ * backend API authorization, and cross-lambda serverless persistence.
  */
 
 export const SESSION_COOKIE_NAME = "pulseai_session";
+export const ACCOUNT_COOKIE_NAME = "pulseai_account";
 const SESSION_TTL_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const ACCOUNT_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 const DEV_ONLY_FALLBACK_SECRET =
   "dev-only-insecure-session-secret-never-use-in-prod";
@@ -17,6 +19,20 @@ export interface SessionPayload {
   email: string;
   company?: string;
   role: "Owner" | "Admin" | "Member";
+  exp: number;
+}
+
+export interface SignedAccountPayload {
+  id: string;
+  name: string;
+  email: string;
+  company: string;
+  role: "Owner" | "Admin" | "Member";
+  bio: string;
+  passwordHash: string;
+  passwordSalt: string;
+  createdAt: string;
+  updatedAt: string;
   exp: number;
 }
 
@@ -63,13 +79,7 @@ async function importHmacKey(): Promise<CryptoKey> {
   );
 }
 
-export async function createSessionToken(
-  user: Omit<SessionPayload, "exp">
-): Promise<string> {
-  const payload: SessionPayload = {
-    ...user,
-    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
-  };
+async function signPayload<T extends object>(payload: T): Promise<string> {
   const enc = new TextEncoder();
   const payloadB64 = toBase64Url(enc.encode(JSON.stringify(payload)));
   const key = await importHmacKey();
@@ -78,9 +88,9 @@ export async function createSessionToken(
   return `${payloadB64}.${sigB64}`;
 }
 
-export async function verifySessionToken(
+async function verifyPayload<T extends { exp?: number }>(
   token: string | undefined | null
-): Promise<SessionPayload | null> {
+): Promise<T | null> {
   if (!token) return null;
   const parts = token.split(".");
   if (parts.length !== 2) return null;
@@ -105,19 +115,56 @@ export async function verifySessionToken(
     if (!valid) return null;
 
     const json = new TextDecoder().decode(fromBase64Url(payloadB64));
-    const payload = JSON.parse(json) as SessionPayload;
-    if (
-      !payload.id ||
-      !payload.email ||
-      !payload.exp ||
-      payload.exp < Math.floor(Date.now() / 1000)
-    ) {
+    const payload = JSON.parse(json) as T;
+    if (!payload.exp || payload.exp < Math.floor(Date.now() / 1000)) {
       return null;
     }
     return payload;
   } catch {
     return null;
   }
+}
+
+export async function createSessionToken(
+  user: Omit<SessionPayload, "exp">
+): Promise<string> {
+  return signPayload<SessionPayload>({
+    ...user,
+    exp: Math.floor(Date.now() / 1000) + SESSION_TTL_SECONDS,
+  });
+}
+
+export async function verifySessionToken(
+  token: string | undefined | null
+): Promise<SessionPayload | null> {
+  const payload = await verifyPayload<SessionPayload>(token);
+  if (!payload || !payload.id || !payload.email) return null;
+  return payload;
+}
+
+export async function createAccountToken(
+  account: Omit<SignedAccountPayload, "exp">
+): Promise<string> {
+  return signPayload<SignedAccountPayload>({
+    ...account,
+    exp: Math.floor(Date.now() / 1000) + ACCOUNT_TTL_SECONDS,
+  });
+}
+
+export async function verifyAccountToken(
+  token: string | undefined | null
+): Promise<SignedAccountPayload | null> {
+  const payload = await verifyPayload<SignedAccountPayload>(token);
+  if (
+    !payload ||
+    !payload.id ||
+    !payload.email ||
+    !payload.passwordHash ||
+    !payload.passwordSalt
+  ) {
+    return null;
+  }
+  return payload;
 }
 
 export function getSessionCookieOptions() {
@@ -127,6 +174,16 @@ export function getSessionCookieOptions() {
     secure: process.env.NODE_ENV === "production",
     path: "/",
     maxAge: SESSION_TTL_SECONDS,
+  };
+}
+
+export function getAccountCookieOptions() {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge: ACCOUNT_TTL_SECONDS,
   };
 }
 

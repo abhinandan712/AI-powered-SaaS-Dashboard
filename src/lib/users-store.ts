@@ -79,13 +79,20 @@ export async function findUserById(id: string): Promise<StoredUser | null> {
   return getMap().get(id) ?? null;
 }
 
-export async function createUser(input: {
+export function hydrateStoredUser(record: StoredUser): StoredUser {
+  const existing = getMap().get(record.id);
+  if (existing) return existing;
+  getMap().set(record.id, { ...record });
+  return record;
+}
+
+export async function createUserRecord(input: {
   name: string;
   email: string;
   company: string;
   password: string;
   role?: UserRole;
-}): Promise<PublicUser> {
+}): Promise<StoredUser> {
   const normalizedEmail = input.email.trim().toLowerCase();
   const existing = await findUserByEmail(normalizedEmail);
   if (existing) {
@@ -112,6 +119,17 @@ export async function createUser(input: {
   };
 
   getMap().set(user.id, user);
+  return user;
+}
+
+export async function createUser(input: {
+  name: string;
+  email: string;
+  company: string;
+  password: string;
+  role?: UserRole;
+}): Promise<PublicUser> {
+  const user = await createUserRecord(input);
   return toPublicUser(user);
 }
 
