@@ -61,17 +61,27 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const token = await createSessionToken({
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    company: user.company,
-    role: user.role,
-  });
+  try {
+    const token = await createSessionToken({
+      id: user.id,
+      name: user.name,
+      email: user.email,
+      company: user.company,
+      role: user.role,
+    });
 
-  const res = NextResponse.json({
-    user: { ...user, signedInAt: new Date().toISOString() },
-  });
-  res.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
-  return res;
+    const res = NextResponse.json({
+      user: { ...user, signedInAt: new Date().toISOString() },
+    });
+    res.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
+    return res;
+  } catch (err) {
+    return NextResponse.json(
+      {
+        error:
+          err instanceof Error ? err.message : "Unable to create session.",
+      },
+      { status: 500 }
+    );
+  }
 }

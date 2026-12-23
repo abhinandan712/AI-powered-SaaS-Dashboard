@@ -75,7 +75,12 @@ export async function POST(req: Request) {
       );
     }
     return NextResponse.json(
-      { error: "Unable to create account." },
+      {
+        error:
+          err instanceof Error
+            ? err.message
+            : "Unable to create account.",
+      },
       { status: 500 }
     );
   }

@@ -26,6 +26,18 @@ export interface AuthSession {
   signedInAt?: string;
 }
 
+async function safeParseJson<T>(res: Response): Promise<T & { error?: string }> {
+  const text = await res.text();
+  if (!text) return {} as T & { error?: string };
+  try {
+    return JSON.parse(text) as T & { error?: string };
+  } catch {
+    return {
+      error: `Server returned an unexpected response (HTTP ${res.status}). Check that SESSION_SECRET is set in Vercel Environment Variables.`,
+    } as T & { error?: string };
+  }
+}
+
 export async function signInWithEmail(
   values: LoginFormValues
 ): Promise<AuthSession> {
@@ -35,9 +47,9 @@ export async function signInWithEmail(
     body: JSON.stringify(values),
   });
 
-  const data = (await res.json()) as { user?: AuthSession; error?: string };
+  const data = await safeParseJson<{ user?: AuthSession }>(res);
   if (!res.ok || !data.user) {
-    throw new Error(data.error || "Invalid email or password.");
+    throw new Error(data.error || `Invalid email or password (HTTP ${res.status}).`);
   }
 
   if (typeof window !== "undefined") {
@@ -56,9 +68,9 @@ export async function registerAccount(
     body: JSON.stringify(values),
   });
 
-  const data = (await res.json()) as { user?: AuthSession; error?: string };
+  const data = await safeParseJson<{ user?: AuthSession }>(res);
   if (!res.ok || !data.user) {
-    throw new Error(data.error || "Registration failed.");
+    throw new Error(data.error || `Registration failed (HTTP ${res.status}).`);
   }
 
   if (typeof window !== "undefined") {
@@ -91,9 +103,9 @@ export async function updateProfile(
     body: JSON.stringify(values),
   });
 
-  const data = (await res.json()) as { user?: AuthSession; error?: string };
+  const data = await safeParseJson<{ user?: AuthSession }>(res);
   if (!res.ok || !data.user) {
-    throw new Error(data.error || "Unable to update profile.");
+    throw new Error(data.error || `Unable to update profile (HTTP ${res.status}).`);
   }
 
   if (typeof window !== "undefined") {
@@ -112,9 +124,9 @@ export async function changePassword(
     body: JSON.stringify(values),
   });
 
-  const data = (await res.json()) as { ok?: boolean; error?: string };
+  const data = await safeParseJson<{ ok?: boolean }>(res);
   if (!res.ok) {
-    throw new Error(data.error || "Unable to update password.");
+    throw new Error(data.error || `Unable to update password (HTTP ${res.status}).`);
   }
 }
 
