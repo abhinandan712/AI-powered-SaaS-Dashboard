@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useEffect, useState } from "react";
 import {
   Plus,
   Search,
@@ -11,12 +11,18 @@ import {
   ChevronLeft,
   ChevronRight,
   FolderOpen,
+  AlertCircle,
+  RotateCcw,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { Project, ProjectStatus } from "@/types";
 import type { ProjectFormValues } from "@/lib/validations";
-import { INITIAL_PROJECTS } from "@/services/projects.service";
-import { useLocalStorage } from "@/hooks/use-local-storage";
+import {
+  createProjectApi,
+  deleteProjectApi,
+  fetchProjects,
+  updateProjectApi,
+} from "@/services/projects.service";
 import { ProjectModal } from "@/components/projects/project-modal";
 import { Modal } from "@/components/ui/modal";
 import { Card } from "@/components/ui/card";
@@ -37,14 +43,15 @@ const STATUS_BADGE: Record<
 };
 
 const PAGE_SIZE = 6;
-
 type SortField = "updatedAt" | "name" | "requests";
 
 export default function ProjectsPage() {
-  const [projects, setProjects] = useLocalStorage<Project[]>(
-    "pulseai-projects",
-    INITIAL_PROJECTS
-  );
+  const [projects, setProjects] = useState<Project[]>([]);
+  const [total, setTotal] = useState(0);
+  const [totalPages, setTotalPages] = useState(1);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+
   const [view, setView] = useState<"cards" | "table">("cards");
   const [search, setSearch] = useState("");
   const [statusFilter, setStatusFilter] = useState<string>("All");
@@ -55,31 +62,34 @@ export default function ProjectsPage() {
   const [editing, setEditing] = useState<Project | null>(null);
   const [deleting, setDeleting] = useState<Project | null>(null);
 
-  const filtered = useMemo(() => {
-    const q = search.toLowerCase().trim();
-    const list = projects.filter((p) => {
-      const matchStatus = statusFilter === "All" || p.status === statusFilter;
-      const matchSearch =
-        !q ||
-        p.name.toLowerCase().includes(q) ||
-        p.description.toLowerCase().includes(q) ||
-        p.owner.toLowerCase().includes(q);
-      return matchStatus && matchSearch;
-    });
+  const loadProjects = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await fetchProjects({
+        search,
+        status: statusFilter,
+        sortBy,
+        page,
+        pageSize: PAGE_SIZE,
+      });
+      setProjects(res.items);
+      setTotal(res.total);
+      setTotalPages(res.totalPages);
+      if (res.page !== page) setPage(res.page);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Failed to load projects."
+      );
+    } finally {
+      setLoading(false);
+    }
+  }, [search, statusFilter, sortBy, page]);
 
-    return [...list].sort((a, b) => {
-      if (sortBy === "name") return a.name.localeCompare(b.name);
-      if (sortBy === "requests") return b.requests - a.requests;
-      return b.updatedAt.localeCompare(a.updatedAt);
-    });
-  }, [projects, search, statusFilter, sortBy]);
-
-  const totalPages = Math.max(1, Math.ceil(filtered.length / PAGE_SIZE));
-  const currentPage = Math.min(page, totalPages);
-  const paginated = filtered.slice(
-    (currentPage - 1) * PAGE_SIZE,
-    currentPage * PAGE_SIZE
-  );
+  useEffect(() => {
+    const timer = setTimeout(loadProjects, 120);
+    return () => clearTimeout(timer);
+  }, [loadProjects]);
 
   const openCreate = () => {
     setEditing(null);
@@ -91,35 +101,38 @@ export default function ProjectsPage() {
     setModalOpen(true);
   };
 
-  const handleSave = (values: ProjectFormValues) => {
-    const today = new Date().toISOString().slice(0, 10);
-    if (editing) {
-      setProjects((prev) =>
-        prev.map((p) =>
-          p.id === editing.id ? { ...p, ...values, updatedAt: today } : p
-        )
+  const handleSave = async (values: ProjectFormValues) => {
+    try {
+      if (editing) {
+        await updateProjectApi(editing.id, values);
+        toast.success(`Updated "${values.name}"`);
+      } else {
+        await createProjectApi(values);
+        toast.success(`Created "${values.name}"`);
+        setPage(1);
+      }
+      setModalOpen(false);
+      setEditing(null);
+      await loadProjects();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Unable to save project."
       );
-      toast.success(`Updated "${values.name}"`);
-    } else {
-      const created: Project = {
-        id: `prj-${Date.now()}`,
-        ...values,
-        requests: 0,
-        updatedAt: today,
-      };
-      setProjects((prev) => [created, ...prev]);
-      toast.success(`Created "${values.name}"`);
-      setPage(1);
     }
-    setModalOpen(false);
-    setEditing(null);
   };
 
-  const confirmDelete = () => {
+  const confirmDelete = async () => {
     if (!deleting) return;
-    setProjects((prev) => prev.filter((p) => p.id !== deleting.id));
-    toast.success(`Deleted "${deleting.name}"`);
-    setDeleting(null);
+    try {
+      await deleteProjectApi(deleting.id);
+      toast.success(`Deleted "${deleting.name}"`);
+      setDeleting(null);
+      await loadProjects();
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Unable to delete project."
+      );
+    }
   };
 
   return (
@@ -131,7 +144,7 @@ export default function ProjectsPage() {
             Projects
           </h1>
           <p className="mt-1 text-sm text-[var(--muted-fg)]">
-            Organize, filter, and manage all AI initiatives in your workspace.
+            Organize, filter, and manage workspace AI initiatives via REST API.
           </p>
         </div>
         <Button onClick={openCreate}>
@@ -215,8 +228,35 @@ export default function ProjectsPage() {
         </div>
       </div>
 
-      {/* Empty State */}
-      {paginated.length === 0 ? (
+      {/* Error State */}
+      {error && (
+        <Card className="p-5 border-rose-500/30 bg-rose-500/5">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5 text-sm text-rose-600 dark:text-rose-400">
+              <AlertCircle className="h-4 w-4 shrink-0" />
+              <span>{error}</span>
+            </div>
+            <Button variant="secondary" size="sm" onClick={loadProjects}>
+              <RotateCcw className="h-3.5 w-3.5" />
+              Retry
+            </Button>
+          </div>
+        </Card>
+      )}
+
+      {/* Loading Skeleton */}
+      {loading ? (
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
+          {Array.from({ length: 6 }).map((_, i) => (
+            <Card key={i} className="p-5 animate-pulse space-y-3">
+              <div className="h-4 w-40 rounded bg-[var(--muted)]" />
+              <div className="h-3 w-full rounded bg-[var(--muted)]" />
+              <div className="h-3 w-2/3 rounded bg-[var(--muted)]" />
+              <div className="h-6 w-24 rounded-full bg-[var(--muted)]" />
+            </Card>
+          ))}
+        </div>
+      ) : projects.length === 0 ? (
         <Card className="flex flex-col items-center justify-center py-16 text-center">
           <FolderOpen className="h-10 w-10 text-[var(--muted-fg)]" />
           <h3 className="mt-3 text-sm font-semibold text-[var(--fg)]">
@@ -233,7 +273,7 @@ export default function ProjectsPage() {
         </Card>
       ) : view === "cards" ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {paginated.map((p) => (
+          {projects.map((p) => (
             <Card
               key={p.id}
               className="flex flex-col p-5 hover:border-emerald-500/40 transition-colors"
@@ -263,7 +303,7 @@ export default function ProjectsPage() {
 
               <div className="mt-4 flex items-center justify-between border-t border-[var(--border)] pt-3 text-xs">
                 <span className="text-[var(--muted-fg)]">
-                  <strong className="text-[var(--fg)]">
+                  <strong className="text-[var(--fg)] font-mono">
                     {formatNumber(p.requests)}
                   </strong>{" "}
                   requests
@@ -306,7 +346,7 @@ export default function ProjectsPage() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[var(--border)]">
-                {paginated.map((p) => (
+                {projects.map((p) => (
                   <tr
                     key={p.id}
                     className="hover:bg-[var(--muted)]/40 transition-colors"
@@ -326,7 +366,7 @@ export default function ProjectsPage() {
                     <td className="px-4 py-3.5">
                       <Badge variant="outline">{p.model}</Badge>
                     </td>
-                    <td className="px-4 py-3.5 text-right font-medium text-[var(--fg)] tabular-nums">
+                    <td className="px-4 py-3.5 text-right font-medium text-[var(--fg)] tabular-nums font-mono">
                       {formatNumber(p.requests)}
                     </td>
                     <td className="px-4 py-3.5 text-[var(--muted-fg)] whitespace-nowrap">
@@ -359,35 +399,34 @@ export default function ProjectsPage() {
       )}
 
       {/* Pagination */}
-      {filtered.length > PAGE_SIZE && (
+      {total > PAGE_SIZE && (
         <div className="flex items-center justify-between text-xs text-[var(--muted-fg)]">
           <span>
             Showing{" "}
             <strong className="text-[var(--fg)]">
-              {(currentPage - 1) * PAGE_SIZE + 1}–
-              {Math.min(currentPage * PAGE_SIZE, filtered.length)}
+              {(page - 1) * PAGE_SIZE + 1}–
+              {Math.min(page * PAGE_SIZE, total)}
             </strong>{" "}
-            of <strong className="text-[var(--fg)]">{filtered.length}</strong>{" "}
-            projects
+            of <strong className="text-[var(--fg)]">{total}</strong> projects
           </span>
 
           <div className="flex items-center gap-2">
             <Button
               variant="secondary"
               size="sm"
-              disabled={currentPage <= 1}
+              disabled={page <= 1}
               onClick={() => setPage((p) => Math.max(1, p - 1))}
             >
               <ChevronLeft className="h-3.5 w-3.5" />
               Prev
             </Button>
             <span className="font-medium text-[var(--fg)]">
-              {currentPage} / {totalPages}
+              {page} / {totalPages}
             </span>
             <Button
               variant="secondary"
               size="sm"
-              disabled={currentPage >= totalPages}
+              disabled={page >= totalPages}
               onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
             >
               Next
@@ -413,7 +452,7 @@ export default function ProjectsPage() {
         open={Boolean(deleting)}
         onClose={() => setDeleting(null)}
         title="Delete project?"
-        description={`This will permanently remove "${deleting?.name}" from your local workspace.`}
+        description={`This will permanently remove "${deleting?.name}" from your workspace.`}
         className="max-w-sm"
       >
         <div className="flex items-center justify-end gap-2 pt-2">
