@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { loginSchema } from "@/lib/validations";
+import { authenticateUser } from "@/lib/users-store";
 import {
   SESSION_COOKIE_NAME,
   createSessionToken,
-  getCookieOptions,
-  nameFromEmail,
+  getSessionCookieOptions,
 } from "@/lib/session";
 
 export async function POST(req: Request) {
@@ -23,17 +23,25 @@ export async function POST(req: Request) {
     );
   }
 
-  const email = parsed.data.email.trim().toLowerCase();
-  const user = {
-    name: nameFromEmail(email),
-    email,
-    role: "Member",
-  };
+  const user = await authenticateUser(parsed.data.email, parsed.data.password);
+  if (!user) {
+    return NextResponse.json(
+      { error: "Invalid email or password." },
+      { status: 401 }
+    );
+  }
 
-  const token = await createSessionToken(user);
+  const token = await createSessionToken({
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    company: user.company,
+    role: user.role,
+  });
+
   const res = NextResponse.json({
     user: { ...user, signedInAt: new Date().toISOString() },
   });
-  res.cookies.set(SESSION_COOKIE_NAME, token, getCookieOptions());
+  res.cookies.set(SESSION_COOKIE_NAME, token, getSessionCookieOptions());
   return res;
 }

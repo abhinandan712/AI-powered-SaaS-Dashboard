@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { User, Bell, Shield, Palette, Check } from "lucide-react";
+import { User, Bell, Shield, Palette, Check, Loader2 } from "lucide-react";
 import type { NotificationPrefs } from "@/types";
 import {
   profileSchema,
@@ -14,7 +14,11 @@ import {
 } from "@/lib/validations";
 import { useLocalStorage } from "@/hooks/use-local-storage";
 import { useTheme } from "@/components/theme-provider";
-import { getStoredSession } from "@/services/auth.service";
+import {
+  changePassword,
+  fetchCurrentSession,
+  updateProfile,
+} from "@/services/auth.service";
 import {
   Card,
   CardHeader,
@@ -48,23 +52,10 @@ export default function SettingsPage() {
       name: "",
       email: "",
       company: "",
-      role: "Member",
+      role: "Owner",
       bio: "",
     },
   });
-
-  React.useEffect(() => {
-    const session = getStoredSession();
-    if (session) {
-      profileForm.reset({
-        name: session.name,
-        email: session.email,
-        company: session.company ?? "",
-        role: session.role,
-        bio: "",
-      });
-    }
-  }, [profileForm]);
 
   const passwordForm = useForm<PasswordChangeFormValues>({
     resolver: zodResolver(passwordChangeSchema),
@@ -75,17 +66,43 @@ export default function SettingsPage() {
     },
   });
 
-  const onSaveProfile = (values: ProfileFormValues) => {
-    setProfileSaved(true);
-    toast.success(`Profile saved for ${values.name} (demo mode).`);
-    setTimeout(() => setProfileSaved(false), 1800);
+  useEffect(() => {
+    fetchCurrentSession().then((session) => {
+      if (session) {
+        profileForm.reset({
+          name: session.name,
+          email: session.email,
+          company: session.company ?? "",
+          role: session.role,
+          bio: session.bio ?? "",
+        });
+      }
+    });
+  }, [profileForm]);
+
+  const onSaveProfile = async (values: ProfileFormValues) => {
+    try {
+      const updated = await updateProfile(values);
+      setProfileSaved(true);
+      toast.success(`Profile saved for ${updated.name}.`);
+      setTimeout(() => setProfileSaved(false), 1800);
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Unable to update profile."
+      );
+    }
   };
 
-  const onChangePassword = () => {
-    passwordForm.reset();
-    toast.success(
-      "Password update validated (connect backend auth to persist)."
-    );
+  const onChangePassword = async (values: PasswordChangeFormValues) => {
+    try {
+      await changePassword(values);
+      passwordForm.reset();
+      toast.success("Password updated securely.");
+    } catch (err) {
+      toast.error(
+        err instanceof Error ? err.message : "Unable to update password."
+      );
+    }
   };
 
   return (
@@ -107,7 +124,7 @@ export default function SettingsPage() {
             <div>
               <CardTitle>Profile Settings</CardTitle>
               <CardDescription>
-                Your personal and organization details
+                Persisted via `PATCH /api/auth/profile` and reflected in your session cookie
               </CardDescription>
             </div>
           </div>
@@ -147,7 +164,12 @@ export default function SettingsPage() {
               </div>
               <div>
                 <Label htmlFor="set-role">Role</Label>
-                <Input id="set-role" {...profileForm.register("role")} />
+                <Input
+                  id="set-role"
+                  readOnly
+                  {...profileForm.register("role")}
+                  className="opacity-70 cursor-not-allowed"
+                />
               </div>
             </div>
 
@@ -156,8 +178,16 @@ export default function SettingsPage() {
               <Textarea id="set-bio" {...profileForm.register("bio")} />
             </div>
 
-            <Button type="submit">
-              {profileSaved ? (
+            <Button
+              type="submit"
+              disabled={profileForm.formState.isSubmitting}
+            >
+              {profileForm.formState.isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Saving...
+                </>
+              ) : profileSaved ? (
                 <>
                   <Check className="h-4 w-4" />
                   Saved
@@ -258,7 +288,9 @@ export default function SettingsPage() {
                 label={item.title}
                 onChange={(checked) => {
                   setPrefs((prev) => ({ ...prev, [item.key]: checked }));
-                  toast.success(`${item.title} ${checked ? "enabled" : "disabled"}`);
+                  toast.success(
+                    `${item.title} ${checked ? "enabled" : "disabled"}`
+                  );
                 }}
               />
             </div>
@@ -274,7 +306,7 @@ export default function SettingsPage() {
             <div>
               <CardTitle>Password Management</CardTitle>
               <CardDescription>
-                Update your account password (validated with Zod)
+                Verified and re-hashed server-side with `crypto.scrypt`
               </CardDescription>
             </div>
           </div>
@@ -327,7 +359,19 @@ export default function SettingsPage() {
               )}
             </div>
 
-            <Button type="submit">Update password</Button>
+            <Button
+              type="submit"
+              disabled={passwordForm.formState.isSubmitting}
+            >
+              {passwordForm.formState.isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Updating...
+                </>
+              ) : (
+                "Update password"
+              )}
+            </Button>
           </form>
         </CardContent>
       </Card>

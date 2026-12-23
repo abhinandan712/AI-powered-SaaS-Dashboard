@@ -1,24 +1,29 @@
 /**
  * Auth Service Boundary
  * ---------------------
- * Calls the backend auth API routes (`/api/auth/*`) which issue and verify
- * signed HttpOnly session cookies for protected routes and API authorization.
+ * Calls backend auth API routes (`/api/auth/*`) which hash passwords with
+ * crypto.scrypt and issue signed HttpOnly session cookies.
+ * Passwords, hashes, and salts are NEVER stored in localStorage.
  */
 
 import type {
   ForgotPasswordFormValues,
   LoginFormValues,
+  PasswordChangeFormValues,
+  ProfileFormValues,
   RegisterFormValues,
 } from "@/lib/validations";
 
 const SESSION_KEY = "pulseai-session";
 
 export interface AuthSession {
+  id: string;
   name: string;
   email: string;
   company?: string;
   role: string;
-  signedInAt: string;
+  bio?: string;
+  signedInAt?: string;
 }
 
 export async function signInWithEmail(
@@ -61,6 +66,56 @@ export async function registerAccount(
   }
 
   return data.user;
+}
+
+export async function fetchCurrentSession(): Promise<AuthSession | null> {
+  try {
+    const res = await fetch("/api/auth/session", { cache: "no-store" });
+    if (!res.ok) return null;
+    const data = (await res.json()) as { user?: AuthSession };
+    if (data.user && typeof window !== "undefined") {
+      window.localStorage.setItem(SESSION_KEY, JSON.stringify(data.user));
+    }
+    return data.user ?? null;
+  } catch {
+    return null;
+  }
+}
+
+export async function updateProfile(
+  values: ProfileFormValues
+): Promise<AuthSession> {
+  const res = await fetch("/api/auth/profile", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+
+  const data = (await res.json()) as { user?: AuthSession; error?: string };
+  if (!res.ok || !data.user) {
+    throw new Error(data.error || "Unable to update profile.");
+  }
+
+  if (typeof window !== "undefined") {
+    window.localStorage.setItem(SESSION_KEY, JSON.stringify(data.user));
+  }
+
+  return data.user;
+}
+
+export async function changePassword(
+  values: PasswordChangeFormValues
+): Promise<void> {
+  const res = await fetch("/api/auth/change-password", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(values),
+  });
+
+  const data = (await res.json()) as { ok?: boolean; error?: string };
+  if (!res.ok) {
+    throw new Error(data.error || "Unable to update password.");
+  }
 }
 
 export async function requestPasswordReset(values: ForgotPasswordFormValues) {
