@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
@@ -15,7 +14,6 @@ import { registerSchema, type RegisterFormValues } from "@/lib/validations";
 import { registerAccount } from "@/services/auth.service";
 
 export default function RegisterPage() {
-  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
 
   const {
@@ -36,10 +34,14 @@ export default function RegisterPage() {
   const onSubmit = async (values: RegisterFormValues) => {
     try {
       await registerAccount(values);
-      toast.success("Account created (demo mode). Welcome to PulseAI!");
-      router.push("/dashboard");
-    } catch {
-      toast.error("Registration failed. Please try again.");
+      toast.success("Account created! Welcome to PulseAI.");
+      window.location.assign("/dashboard");
+    } catch (err) {
+      toast.error(
+        err instanceof Error
+          ? err.message
+          : "Registration failed. Please try again."
+      );
     }
   };
 

@@ -1,48 +1,63 @@
 # PulseAI — Testing & Quality Assurance Report
 
-## Summary
+## Overall Verification Summary
 
-| Check | Tool | Result |
+| Check | Command | Result |
 | :--- | :--- | :--- |
-| Type Checking | TypeScript (`npm run typecheck`) | Passed — 0 errors |
-| Linting | ESLint (`npm run lint`) | Passed — 0 errors |
-| Unit & Component Tests | Vitest + React Testing Library (`npm test`) | Passed — 4 files, 12/12 tests |
-| E2E Test Suite | Playwright (`e2e/app.spec.ts`) | Authored & typechecked (run `npx playwright install && npm run test:e2e`) |
-| Production Build | Next.js (`npm run build`) | Verified clean after stopping concurrent dev server |
+| Dependency Security | `npm audit --omit=dev` | **0 critical** (`CVE-2025-66478` fixed via `next@15.5.31`); 2 transitive high advisories remain (documented in `README.md`) |
+| Type Checking | `npm run typecheck` | **Passed** — 0 errors |
+| Linting | `npm run lint` | **Passed** — 0 errors, 0 warnings |
+| Unit, Component & API Tests | `npm test` (Vitest + RTL) | **Passed** — 7 test files, **24/24 tests** (4.64s) |
+| Production Build | `npm run build` | **Passed** — 23 routes + Middleware (34.8 kB) |
+| End-to-End Tests | `npm run test:e2e` (Playwright Chromium against `next start`) | **Passed** — **5/5 tests** (6.4s) |
 
 ---
 
-## Unit & Component Test Output (`vitest run`)
+## Vitest Output (24/24 Passed)
 
 ```text
- ✓ src/__tests__/utils.test.ts (3 tests) 65ms
- ✓ src/__tests__/validations.test.ts (5 tests) 16ms
- ✓ src/__tests__/badge.test.tsx (2 tests) 85ms
- ✓ src/__tests__/button.test.tsx (2 tests) 270ms
+ ✓ src/__tests__/session.test.ts (4 tests) 22ms
+ ✓ src/__tests__/utils.test.ts (3 tests) 59ms
+ ✓ src/__tests__/badge.test.tsx (2 tests) 107ms
+ ✓ src/__tests__/validations.test.ts (5 tests) 17ms
+ ✓ src/__tests__/button.test.tsx (2 tests) 311ms
+ ✓ src/__tests__/api-routes.test.ts (5 tests) 41ms
+ ✓ src/__tests__/auth.test.ts (3 tests) 1004ms
 
- Test Files  4 passed (4)
-      Tests  12 passed (12)
+ Test Files  7 passed (7)
+      Tests  24 passed (24)
+   Duration  4.64s
 ```
 
 ### Coverage Scope
-
-- **`validations.test.ts`:** Login, registration password mismatch, project CRUD schema bounds, and password change validation.
-- **`utils.test.ts`:** Tailwind class merging (`cn`), compact & standard currency formatting, number formatting.
-- **`button.test.tsx`:** Rendering, click callback invocation, disabled prop guard.
-- **`badge.test.tsx`:** Text rendering and outline variant border styling.
+- **`session.test.ts`:** Token signing/verification, tampered signature rejection, malformed/missing tokens, production missing `SESSION_SECRET` error.
+- **`auth.test.ts`:** Random-salt `crypto.scrypt` hashing, constant-time verification, duplicate email rejection, password omission from responses, authenticated password change.
+- **`api-routes.test.ts`:** `401` on unauthenticated `/api/chat` & `/api/projects`, `500` when `GEMINI_API_KEY` missing, `400` on invalid payloads, authenticated CRUD create + search.
+- **`validations.test.ts`:** Login, registration password mismatch, project bounds, password change validation.
+- **`utils.test.ts`, `button.test.tsx`, `badge.test.tsx`:** Helpers and UI component rendering/interaction.
 
 ---
 
-## End-to-End Scenarios (`e2e/app.spec.ts`)
+## Playwright E2E Output (5/5 Passed)
 
-1. Landing page renders hero heading and navigates to `/login`.
-2. Login form shows Zod validation errors on empty submit and signs in cleanly to `/dashboard`.
-3. Projects page supports creating a new project and finding it via live search.
-4. Analytics page renders charts and model breakdown table.
+```text
+Running 5 tests using 5 workers
 
-To run Playwright locally:
+  ✓ redirects unauthenticated visitors from protected routes to login
+  ✓ renders landing page and captures desktop + mobile screenshots
+  ✓ registers, signs out, rejects wrong password, and signs in with real password
+  ✓ supports project CRUD, search, filter, sort, and delete
+  ✓ loads analytics, assistant, and settings pages
 
-```powershell
-npx playwright install chromium
-npm run test:e2e
+  5 passed (6.4s)
 ```
+
+---
+
+## Captured Screenshots (`docs/screenshots/`)
+
+- `landing-desktop.png` (`1440×900` full-page)
+- `landing-mobile.png` (`375×812` mobile viewport)
+- `dashboard-desktop.png` (`1440×900` full-page)
+- `projects-desktop.png` (`1440×900` full-page)
+- `assistant-desktop.png` (`1440×900`)

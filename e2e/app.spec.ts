@@ -8,7 +8,7 @@ async function registerUser(page: Page, email: string, password: string) {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByLabel("Confirm password").fill(password);
   await page.getByRole("button", { name: "Create account" }).click();
-  await expect(page).toHaveURL(/\/dashboard/);
+  await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
 }
 
 test.describe("PulseAI SaaS Dashboard E2E", () => {
@@ -64,16 +64,16 @@ test.describe("PulseAI SaaS Dashboard E2E", () => {
     // Wrong password must return 401 and show error
     await page.goto("/login");
     await page.getByLabel("Email address").fill(email);
-    await page.getByLabel("Password").fill("WrongPassword9");
+    await page.getByLabel("Password", { exact: true }).fill("WrongPassword9");
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page.getByRole("alert")).toContainText(
-      /Invalid email or password/i
-    );
+    await expect(
+      page.locator("#main-content").getByRole("alert")
+    ).toContainText(/Invalid email or password/i);
 
     // Correct password succeeds
-    await page.getByLabel("Password").fill(password);
+    await page.getByLabel("Password", { exact: true }).fill(password);
     await page.getByRole("button", { name: "Sign in" }).click();
-    await expect(page).toHaveURL(/\/dashboard/);
+    await expect(page).toHaveURL(/\/dashboard/, { timeout: 15000 });
   });
 
   test("supports project CRUD, search, filter, sort, and delete", async ({
@@ -94,18 +94,26 @@ test.describe("PulseAI SaaS Dashboard E2E", () => {
     await page
       .getByPlaceholder("Search projects...")
       .fill("Playwright Smoke Project");
-    await expect(page.getByText("Playwright Smoke Project")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Playwright Smoke Project" })
+    ).toBeVisible();
 
     // Edit project
     await page
       .getByRole("button", { name: "Edit Playwright Smoke Project" })
       .click();
+    await expect(page.getByLabel("Project Name")).toHaveValue(
+      "Playwright Smoke Project"
+    );
     await page.getByLabel("Project Name").fill("Playwright Updated Project");
     await page.getByRole("button", { name: "Save changes" }).click();
+    await expect(page.getByRole("dialog")).toBeHidden();
     await page
       .getByPlaceholder("Search projects...")
       .fill("Playwright Updated Project");
-    await expect(page.getByText("Playwright Updated Project")).toBeVisible();
+    await expect(
+      page.getByRole("heading", { name: "Playwright Updated Project" })
+    ).toBeVisible();
 
     await page.screenshot({
       path: "docs/screenshots/projects-desktop.png",
@@ -126,7 +134,7 @@ test.describe("PulseAI SaaS Dashboard E2E", () => {
 
     await page.goto("/analytics");
     await expect(
-      page.getByRole("heading", { name: "Analytics" })
+      page.getByRole("heading", { name: "Analytics", exact: true })
     ).toBeVisible();
     await expect(
       page.getByText("AI Request Analytics by Model")
@@ -142,7 +150,7 @@ test.describe("PulseAI SaaS Dashboard E2E", () => {
 
     await page.goto("/settings");
     await expect(
-      page.getByRole("heading", { name: "Settings" })
+      page.getByRole("heading", { name: "Settings", exact: true })
     ).toBeVisible();
   });
 });

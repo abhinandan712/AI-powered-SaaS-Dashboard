@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { Eye, EyeOff, Loader2 } from "lucide-react";
@@ -15,7 +14,6 @@ import { loginSchema, type LoginFormValues } from "@/lib/validations";
 import { signInWithEmail } from "@/services/auth.service";
 
 export default function LoginPage() {
-  const router = useRouter();
   const [showPassword, setShowPassword] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
@@ -39,8 +37,7 @@ export default function LoginPage() {
         next && next.startsWith("/") && !next.startsWith("//")
           ? next
           : "/dashboard";
-      router.push(target);
-      router.refresh();
+      window.location.assign(target);
     } catch (err) {
       const message =
         err instanceof Error

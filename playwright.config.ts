@@ -18,8 +18,13 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: "npm run dev",
+    command: "npm run start",
     url: "http://localhost:3000",
     reuseExistingServer: !process.env.CI,
+    env: {
+      SESSION_SECRET:
+        process.env.SESSION_SECRET ||
+        "playwright-local-test-session-secret-32chars",
+    },
   },
 });
