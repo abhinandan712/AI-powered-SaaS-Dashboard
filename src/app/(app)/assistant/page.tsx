@@ -7,6 +7,7 @@ import {
   History,
   Loader2,
   AlertCircle,
+  Square,
 } from "lucide-react";
 import { toast } from "sonner";
 import type { ChatMessage, ChatSession } from "@/types";
@@ -36,7 +37,7 @@ const DEFAULT_SESSIONS: ChatSession[] = [
         role: "assistant",
         createdAt: "Now",
         content:
-          "Hi! I'm your PulseAI Assistant, powered by the Google Gemini API. Ask me to summarize projects, draft stakeholder updates, or optimize AI latency.",
+          "Hi! I'm your PulseAI Assistant, powered by streaming Google Gemini responses. Ask me to summarize projects, draft stakeholder updates, or optimize AI latency.",
       },
     ],
   },
@@ -49,10 +50,11 @@ export default function AssistantPage() {
   );
   const [activeId, setActiveId] = useState<string>(DEFAULT_SESSIONS[0].id);
   const [input, setInput] = useState("");
-  const [model, setModel] = useState(AVAILABLE_MODELS[0]);
+  const [model, setModel] = useState<string>(AVAILABLE_MODELS[0]);
   const [isLoading, setIsLoading] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [lastFailedPrompt, setLastFailedPrompt] = useState<string | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
   const bottomRef = useRef<HTMLDivElement>(null);
 
   const activeSession =
@@ -60,7 +62,14 @@ export default function AssistantPage() {
 
   useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeSession?.messages.length, isLoading]);
+  }, [activeSession?.messages, isLoading]);
+
+  const stopGeneration = () => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+    setIsLoading(false);
+    toast.info("Generation stopped");
+  };
 
   const handleNewChat = () => {
     const newSession: ChatSession = {
@@ -96,14 +105,26 @@ export default function AssistantPage() {
     const trimmed = text.trim();
     if (!trimmed || isLoading) return;
 
+    const currentId = activeSession.id;
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
       role: "user",
       content: trimmed,
       createdAt: nowLabel(),
     };
+    const streamingId = `a-${Date.now() + 1}`;
+    const placeholderMsg: ChatMessage = {
+      id: streamingId,
+      role: "assistant",
+      content: "",
+      createdAt: "Streaming...",
+    };
 
-    const currentId = activeSession.id;
+    const history = activeSession.messages
+      .filter((m) => !m.error && m.content.trim())
+      .slice(-10)
+      .map((m) => ({ role: m.role, content: m.content }));
+
     setSessions((prev) =>
       prev.map((s) => {
         if (s.id !== currentId) return s;
@@ -113,7 +134,7 @@ export default function AssistantPage() {
           ...s,
           title: shouldRename ? trimmed.slice(0, 36) : s.title,
           updatedAt: "Just now",
-          messages: [...s.messages, userMsg],
+          messages: [...s.messages, userMsg, placeholderMsg],
         };
       })
     );
@@ -122,45 +143,97 @@ export default function AssistantPage() {
     setIsLoading(true);
     setLastFailedPrompt(null);
 
+    const controller = new AbortController();
+    abortRef.current = controller;
+
     try {
-      const history = activeSession.messages
-        .filter((m) => !m.error)
-        .slice(-10)
-        .map((m) => ({ role: m.role, content: m.content }));
-      const res = await generateAICompletion({ prompt: trimmed, model, history });
-      const aiMsg: ChatMessage = {
-        id: `a-${Date.now()}`,
-        role: "assistant",
-        content: res.content,
-        createdAt: `${nowLabel()} · ${res.model} · ${res.latencyMs}ms`,
-      };
+      const res = await generateAICompletion({
+        prompt: trimmed,
+        model,
+        history,
+        signal: controller.signal,
+        onChunk: (_chunk, accumulated) => {
+          setSessions((prev) =>
+            prev.map((s) =>
+              s.id === currentId
+                ? {
+                    ...s,
+                    messages: s.messages.map((m) =>
+                      m.id === streamingId ? { ...m, content: accumulated } : m
+                    ),
+                  }
+                : s
+            )
+          );
+        },
+      });
+
       setSessions((prev) =>
         prev.map((s) =>
           s.id === currentId
-            ? { ...s, messages: [...s.messages, aiMsg] }
+            ? {
+                ...s,
+                messages: s.messages.map((m) =>
+                  m.id === streamingId
+                    ? {
+                        ...m,
+                        content: res.content || "No text returned by Gemini.",
+                        createdAt: `${nowLabel()} · ${res.model} · ${res.latencyMs}ms`,
+                      }
+                    : m
+                ),
+              }
             : s
         )
       );
     } catch (err) {
+      if ((err as { name?: string }).name === "AbortError") {
+        setSessions((prev) =>
+          prev.map((s) =>
+            s.id === currentId
+              ? {
+                  ...s,
+                  messages: s.messages.map((m) =>
+                    m.id === streamingId
+                      ? {
+                          ...m,
+                          content: m.content || "(Generation stopped)",
+                          createdAt: `${nowLabel()} · Stopped`,
+                        }
+                      : m
+                  ),
+                }
+              : s
+          )
+        );
+        return;
+      }
+
       const message =
         err instanceof Error ? err.message : "Failed to generate response.";
       setLastFailedPrompt(trimmed);
-      const errMsg: ChatMessage = {
-        id: `e-${Date.now()}`,
-        role: "assistant",
-        content: message,
-        createdAt: nowLabel(),
-        error: true,
-      };
       setSessions((prev) =>
         prev.map((s) =>
           s.id === currentId
-            ? { ...s, messages: [...s.messages, errMsg] }
+            ? {
+                ...s,
+                messages: s.messages.map((m) =>
+                  m.id === streamingId
+                    ? {
+                        ...m,
+                        content: message,
+                        createdAt: nowLabel(),
+                        error: true,
+                      }
+                    : m
+                ),
+              }
             : s
         )
       );
       toast.error(message);
     } finally {
+      abortRef.current = null;
       setIsLoading(false);
     }
   };
@@ -187,7 +260,7 @@ export default function AssistantPage() {
                 type="button"
                 onClick={() => setSidebarOpen(true)}
                 aria-label="Open chat history"
-                className="lg:hidden rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted-fg)] hover:text-[var(--fg)]"
+                className="lg:hidden rounded-lg border border-[var(--border)] p-1.5 text-[var(--muted-fg)] hover:text-[var(--fg)] cursor-pointer"
               >
                 <History className="h-4 w-4" />
               </button>
@@ -197,7 +270,7 @@ export default function AssistantPage() {
                   {activeSession.title}
                 </h1>
                 <p className="text-[11px] text-[var(--muted-fg)]">
-                  Powered by Gemini API · Server-side via /api/chat
+                  Live streaming via Google Gemini · Server-side `/api/chat`
                 </p>
               </div>
             </div>
@@ -237,9 +310,7 @@ export default function AssistantPage() {
                 <div className="flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--muted)]">
                   <Loader2 className="h-4 w-4 animate-spin text-emerald-600 dark:text-emerald-400" />
                 </div>
-                <span className="animate-ai-pulse">
-                  AI assistant is typing...
-                </span>
+                <span className="animate-ai-pulse">Streaming response...</span>
               </div>
             )}
 
@@ -285,15 +356,28 @@ export default function AssistantPage() {
               aria-label="Chat message input"
               className="flex-1 max-h-32 min-h-[42px] resize-none rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--fg)] placeholder:text-[var(--muted-fg)] focus:border-emerald-500 focus:outline-none focus:ring-2 focus:ring-emerald-500/20"
             />
-            <Button
-              type="submit"
-              disabled={!input.trim() || isLoading}
-              aria-label="Send message"
-              className="h-[42px] px-4 shrink-0"
-            >
-              <Send className="h-4 w-4" />
-              <span className="hidden sm:inline">Send</span>
-            </Button>
+            {isLoading ? (
+              <Button
+                type="button"
+                variant="danger"
+                onClick={stopGeneration}
+                aria-label="Stop generating"
+                className="h-[42px] px-4 shrink-0"
+              >
+                <Square className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Stop</span>
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                disabled={!input.trim()}
+                aria-label="Send message"
+                className="h-[42px] px-4 shrink-0"
+              >
+                <Send className="h-4 w-4" />
+                <span className="hidden sm:inline">Send</span>
+              </Button>
+            )}
           </form>
 
           {lastFailedPrompt && (

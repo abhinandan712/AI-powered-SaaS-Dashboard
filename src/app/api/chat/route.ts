@@ -22,12 +22,36 @@ const chatRequestSchema = z.object({
 
 const MODEL_MAP: Record<string, string> = {
   "Gemini 2.5 Flash": "gemini-2.5-flash",
+  "Gemini 2.5 Pro": "gemini-2.5-pro",
   "Gemini 2.0 Flash": "gemini-2.0-flash",
-  "Gemini 1.5 Flash": "gemini-1.5-flash",
-  "GPT-4o": "gemini-2.5-flash",
-  "Claude 3.7 Sonnet": "gemini-2.5-flash",
-  "Llama 3.3 70B": "gemini-2.5-flash",
 };
+
+// Lightweight per-user in-memory rate limiter (20 requests / minute)
+const RATE_LIMIT_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 20;
+const globalForRate = globalThis as unknown as {
+  __pulseaiChatRate?: Map<string, { count: number; resetAt: number }>;
+};
+
+function checkRateLimit(userId: string): boolean {
+  if (!globalForRate.__pulseaiChatRate) {
+    globalForRate.__pulseaiChatRate = new Map();
+  }
+  const now = Date.now();
+  const entry = globalForRate.__pulseaiChatRate.get(userId);
+  if (!entry || now > entry.resetAt) {
+    globalForRate.__pulseaiChatRate.set(userId, {
+      count: 1,
+      resetAt: now + RATE_LIMIT_WINDOW_MS,
+    });
+    return true;
+  }
+  if (entry.count >= RATE_LIMIT_MAX) {
+    return false;
+  }
+  entry.count += 1;
+  return true;
+}
 
 export async function POST(req: NextRequest) {
   const token = req.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -39,11 +63,17 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const apiKey = process.env.GEMINI_API_KEY;
+  if (!checkRateLimit(session.id)) {
+    return NextResponse.json(
+      { error: "Rate limit exceeded. Please wait a minute and try again." },
+      { status: 429 }
+    );
+  }
 
+  const apiKey = process.env.GEMINI_API_KEY;
   if (!apiKey) {
     return NextResponse.json(
-      { error: "GEMINI_API_KEY is not configured in .env.local." },
+      { error: "GEMINI_API_KEY is not configured in the server environment." },
       { status: 500 }
     );
   }
@@ -78,12 +108,12 @@ export async function POST(req: NextRequest) {
     },
   ];
 
-  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:generateContent?key=${encodeURIComponent(
+  const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${modelId}:streamGenerateContent?alt=sse&key=${encodeURIComponent(
     apiKey
   )}`;
 
   try {
-    const response = await fetch(endpoint, {
+    const upstream = await fetch(endpoint, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
@@ -98,25 +128,106 @@ export async function POST(req: NextRequest) {
       }),
     });
 
-    const data = await response.json();
-
-    if (!response.ok) {
-      const apiError =
-        data?.error?.message ||
-        `Gemini API returned status ${response.status}.`;
-      return NextResponse.json({ error: apiError }, { status: response.status });
+    if (!upstream.ok) {
+      let apiError = `Gemini API returned status ${upstream.status}.`;
+      try {
+        const errJson = (await upstream.json()) as {
+          error?: { message?: string };
+        };
+        if (errJson?.error?.message) apiError = errJson.error.message;
+      } catch {
+        // fall back to generic status message
+      }
+      if (upstream.status === 429) {
+        apiError = "Gemini API quota exceeded. Please try again shortly.";
+      }
+      return NextResponse.json({ error: apiError }, { status: upstream.status });
     }
 
-    const content =
-      data?.candidates?.[0]?.content?.parts
-        ?.map((part: { text?: string }) => part.text ?? "")
-        .join("")
-        .trim() || "No response text was returned by Gemini.";
+    if (!upstream.body) {
+      return NextResponse.json(
+        { error: "Upstream response stream was empty." },
+        { status: 502 }
+      );
+    }
 
-    return NextResponse.json({
-      content,
-      model: modelId,
-      latencyMs: Date.now() - start,
+    const encoder = new TextEncoder();
+    const decoder = new TextDecoder();
+    const reader = upstream.body.getReader();
+
+    const stream = new ReadableStream({
+      async start(controller) {
+        let buffer = "";
+        try {
+          while (true) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, { stream: true });
+
+            const lines = buffer.split("\n");
+            buffer = lines.pop() ?? "";
+
+            for (const line of lines) {
+              const trimmed = line.trim();
+              if (!trimmed.startsWith("data:")) continue;
+              const jsonText = trimmed.slice(5).trim();
+              if (!jsonText || jsonText === "[DONE]") continue;
+              try {
+                const payload = JSON.parse(jsonText) as {
+                  candidates?: Array<{
+                    content?: { parts?: Array<{ text?: string }> };
+                  }>;
+                };
+                const chunk =
+                  payload.candidates?.[0]?.content?.parts
+                    ?.map((p) => p.text ?? "")
+                    .join("") ?? "";
+                if (chunk) {
+                  controller.enqueue(
+                    encoder.encode(
+                      `data: ${JSON.stringify({ text: chunk })}\n\n`
+                    )
+                  );
+                }
+              } catch {
+                // skip malformed partial SSE frames
+              }
+            }
+          }
+
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({
+                done: true,
+                model: modelId,
+                latencyMs: Date.now() - start,
+              })}\n\n`
+            )
+          );
+          controller.close();
+        } catch (err) {
+          controller.enqueue(
+            encoder.encode(
+              `data: ${JSON.stringify({
+                error:
+                  err instanceof Error ? err.message : "Streaming interrupted.",
+              })}\n\n`
+            )
+          );
+          controller.close();
+        }
+      },
+      cancel() {
+        reader.cancel().catch(() => {});
+      },
+    });
+
+    return new Response(stream, {
+      headers: {
+        "Content-Type": "text/event-stream; charset=utf-8",
+        "Cache-Control": "no-cache, no-transform",
+        Connection: "keep-alive",
+      },
     });
   } catch (err) {
     const message =

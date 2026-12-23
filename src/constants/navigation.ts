@@ -23,9 +23,11 @@ export const SUGGESTED_PROMPTS = [
   "Write a concise status update for stakeholders",
 ];
 
+/**
+ * Only models that genuinely route to live Google Gemini API model IDs.
+ */
 export const AVAILABLE_MODELS = [
   "Gemini 2.5 Flash",
-  "GPT-4o",
-  "Claude 3.7 Sonnet",
-  "Llama 3.3 70B",
-];
+  "Gemini 2.5 Pro",
+  "Gemini 2.0 Flash",
+] as const;
