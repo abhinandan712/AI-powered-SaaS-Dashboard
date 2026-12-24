@@ -40,6 +40,18 @@ export interface AnalyticsSummaryResponse {
   recentActivities: ActivityRecord[];
 }
 
+async function safeParseJson<T>(res: Response): Promise<T & { error?: string }> {
+  const text = await res.text();
+  if (!text) return {} as T & { error?: string };
+  try {
+    return JSON.parse(text) as T & { error?: string };
+  } catch {
+    return {
+      error: `Server returned an unexpected response (HTTP ${res.status}).`,
+    } as T & { error?: string };
+  }
+}
+
 export async function fetchProjects(params: {
   search?: string;
   status?: string;
@@ -59,9 +71,9 @@ export async function fetchProjects(params: {
   const res = await fetch(`/api/projects?${sp.toString()}`, {
     cache: "no-store",
   });
-  const data = (await res.json()) as ProjectsListResponse & { error?: string };
+  const data = await safeParseJson<ProjectsListResponse>(res);
   if (!res.ok) {
-    throw new Error(data.error || "Failed to load projects.");
+    throw new Error(data.error || `Failed to load projects (HTTP ${res.status}).`);
   }
   return data;
 }
@@ -74,9 +86,9 @@ export async function createProjectApi(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(values),
   });
-  const data = (await res.json()) as { project?: Project; error?: string };
+  const data = await safeParseJson<{ project?: Project }>(res);
   if (!res.ok || !data.project) {
-    throw new Error(data.error || "Failed to create project.");
+    throw new Error(data.error || `Failed to create project (HTTP ${res.status}).`);
   }
   return data.project;
 }
@@ -90,9 +102,9 @@ export async function updateProjectApi(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(values),
   });
-  const data = (await res.json()) as { project?: Project; error?: string };
+  const data = await safeParseJson<{ project?: Project }>(res);
   if (!res.ok || !data.project) {
-    throw new Error(data.error || "Failed to update project.");
+    throw new Error(data.error || `Failed to update project (HTTP ${res.status}).`);
   }
   return data.project;
 }
@@ -101,19 +113,17 @@ export async function deleteProjectApi(id: string): Promise<void> {
   const res = await fetch(`/api/projects/${encodeURIComponent(id)}`, {
     method: "DELETE",
   });
-  const data = (await res.json()) as { ok?: boolean; error?: string };
+  const data = await safeParseJson<{ ok?: boolean }>(res);
   if (!res.ok) {
-    throw new Error(data.error || "Failed to delete project.");
+    throw new Error(data.error || `Failed to delete project (HTTP ${res.status}).`);
   }
 }
 
 export async function fetchAnalyticsSummary(): Promise<AnalyticsSummaryResponse> {
   const res = await fetch("/api/analytics", { cache: "no-store" });
-  const data = (await res.json()) as AnalyticsSummaryResponse & {
-    error?: string;
-  };
+  const data = await safeParseJson<AnalyticsSummaryResponse>(res);
   if (!res.ok) {
-    throw new Error(data.error || "Failed to load analytics.");
+    throw new Error(data.error || `Failed to load analytics (HTTP ${res.status}).`);
   }
   return data;
 }

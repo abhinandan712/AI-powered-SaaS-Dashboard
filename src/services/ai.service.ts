@@ -77,13 +77,18 @@ export async function generateAICompletion(
       const jsonText = trimmed.slice(5).trim();
       if (!jsonText) continue;
 
-      const event = JSON.parse(jsonText) as {
+      let event: {
         text?: string;
         done?: boolean;
         model?: string;
         latencyMs?: number;
         error?: string;
       };
+      try {
+        event = JSON.parse(jsonText) as typeof event;
+      } catch {
+        continue;
+      }
 
       if (event.error) {
         throw new Error(event.error);
