@@ -51,7 +51,7 @@ export async function generateAICompletion(
     req.onChunk?.(content, content);
     return {
       content,
-      model: data.model || req.model || "gemini-2.5-flash",
+      model: data.model || req.model || "gemini-3.5-flash-lite",
       latencyMs: data.latencyMs ?? Date.now() - start,
     };
   }
@@ -60,7 +60,7 @@ export async function generateAICompletion(
   const decoder = new TextDecoder();
   let buffer = "";
   let accumulated = "";
-  let resolvedModel = req.model || "gemini-2.5-flash";
+  let resolvedModel = req.model || "gemini-3.5-flash-lite";
   let latencyMs = 0;
 
   while (true) {

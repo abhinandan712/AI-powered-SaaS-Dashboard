@@ -27,7 +27,7 @@ export const SUGGESTED_PROMPTS = [
  * Only models that genuinely route to live Google Gemini API model IDs.
  */
 export const AVAILABLE_MODELS = [
-  "Gemini 2.5 Flash",
+  "Gemini 3.5 Flash Lite",
+  "Gemini 3.5 Flash",
   "Gemini 2.5 Pro",
-  "Gemini 2.0 Flash",
 ] as const;
